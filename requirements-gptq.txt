@@ -1,0 +1,3 @@
+# Install PyTorch for the local CUDA stack first.
+gptqmodel==2.2.0
+optimum

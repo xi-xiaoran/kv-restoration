@@ -1,0 +1,11 @@
+numpy<2
+pandas>=2.0
+pyyaml
+tqdm
+huggingface_hub>=0.26,<1
+datasets>=2.19,<4
+transformers>=4.45,<5
+accelerate>=0.34,<2
+safetensors
+sentencepiece
+protobuf

@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+.conda/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Models, checkpoints, datasets, and caches
+models/
+checkpoints/
+data/
+datasets/
+cache/
+.cache/
+outputs/
+results/
+logs/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.ckpt
+*.onnx
+*.npy
+*.npz
+*.pkl
+*.pickle
+*.parquet
+*.arrow
+
+# Scheduler and archives
+*.out
+*.err
+slurm-*
+*.tar
+*.tar.gz
+*.zip
