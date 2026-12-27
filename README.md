@@ -5,6 +5,12 @@ projections of every decoder layer at 8 bits instead of 4 (one scale per output 
 full-precision parent) and expands them to dense FP16 layers when the model is loaded. It needs no calibration data and no
 training. All other projections keep their 4-bit weights.
 
+![Overview of KVR](assets/overview.png)
+
+*(a) In grouped-query attention, several query heads share one key and one value head, so W<sub>K</sub> and W<sub>V</sub> are small. (b) KVR rounds
+the parent's W<sub>K</sub> and W<sub>V</sub> to 8 bits, replaces only these projections, and expands them to FP16 once at load time. D is the
+checkpoint's input scale: AWQ rescales its inputs, for the other quantizers D is the identity.*
+
 The repository contains code only: no weights, datasets, predictions or result files.
 
 ## Installation
