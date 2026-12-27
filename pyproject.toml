@@ -3,26 +3,18 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ucq-svd-anonymous"
-version = "0.1.0"
-description = "Anonymous reference implementation for quantization-drift diagnostics and K/V restoration."
+name = "kv-restoration"
+version = "0.2.0"
+description = "8-bit key and value restoration for 4-bit language models."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
 authors = [{name = "Anonymous Authors"}]
-dependencies = [
-  "numpy<2",
-  "pandas>=2.0",
-  "pyyaml",
-  "tqdm",
-  "huggingface_hub>=0.26,<1",
-  "datasets>=2.19,<4",
-  "transformers>=4.45,<5",
-  "accelerate>=0.34,<2",
-  "safetensors",
-  "sentencepiece",
-  "protobuf",
-]
+dependencies = ["torch", "numpy<2", "pandas>=2.0", "transformers>=4.45,<5", "accelerate>=0.34,<2", "datasets>=2.19,<4", "safetensors", "sentencepiece", "protobuf"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,227 +1,149 @@
-# Quantization Drift Diagnostics and K/V Restoration
+# Key and Value Restoration (KVR)
 
-This repository accompanies an anonymous double-blind submission. It contains
-the code needed to:
+Code for an anonymous submission on reducing the behavioral drift of 4-bit language models. KVR stores the key and value
+projections of every decoder layer at 8 bits instead of 4 (one scale per output channel, taken directly from the
+full-precision parent) and expands them to dense FP16 layers when the model is loaded. It needs no calibration data and no
+training. All other projections keep their 4-bit weights.
 
-- evaluate uncertainty and behavior drift after post-training quantization;
-- compute static-spectrum and attention-relation diagnostics;
-- apply KVR-Soft and KVR-Hard to GPTQ models;
-- evaluate fixed-choice tasks and GSM8K generation;
-- compute calibration, storage, and runtime summaries.
-
-The repository contains code and configuration templates only. It does not
-include model weights, quantized checkpoints, datasets, predictions, logs, or
-paper results.
-
-## Repository layout
-
-```text
-src/ucq_svd/common.py                  KVR implementation and shared utilities
-scripts/evaluate_mcqa.py               FP/quantized fixed-choice evaluation
-scripts/evaluate_kvr_mcqa.py           KVR-Soft/KVR-Hard fixed-choice evaluation
-scripts/quantize_gptq.py               GPTQ4/GPTQ8 checkpoint construction
-scripts/diagnostics/                    static-spectrum and attention mismatch
-scripts/generation/                     FP and KVR GSM8K generation
-scripts/analysis/                       aggregation, calibration, storage, runtime
-configs/models.example.yaml            public model IDs and frozen defaults
-tests/test_kvr.py                       CPU unit tests for KVR installation
-```
+The repository contains code only: no weights, datasets, predictions or result files.
 
 ## Installation
 
-Create an isolated Python 3.10 environment and install a CUDA-compatible
-PyTorch build for the local system first. Then run:
+Python 3.10. Install PyTorch for the local CUDA version first (the reported runs use 2.4.0), then:
 
 ```bash
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-gptq.txt
-python -m pip install -e .
+pip install -r requirements.txt
+pip install -r requirements-gptq.txt      # GPTQ checkpoints
+pip install -e .
+python -m pytest -q                       # CPU, tiny random models, no downloads
 ```
 
-The experiments used Python 3.10, PyTorch 2.4, Transformers 4.49,
-Datasets 3.6, Accelerate 1.13, NumPy 1.26, and GPTQModel 2.2.
-A different CUDA stack may require a compatible PyTorch build.
+NF4 needs `bitsandbytes`; AWQ needs `autoawq` (we keep it in a separate environment). BoA and OWQ run from their own
+repositories, see below.
 
-Models or datasets with access restrictions must be obtained from their
-original providers under the applicable licenses.
-
-## Paths and caches
-
-No machine-specific path is hard-coded. The optional environment variables are:
+## Quick start
 
 ```bash
-export UCQ_SVD_OUTPUT_ROOT=/path/to/outputs
-export UCQ_SVD_GENERATION_ROOT=/path/to/outputs/generation
-export UCQ_SVD_GPTQ8_ROOT=/path/to/outputs/gptq8
-export UCQ_SVD_CALIBRATION_ROOT=/path/to/outputs/calibration
-export UCQ_SVD_RUNTIME_ROOT=/path/to/outputs/runtime
-export HF_HOME=/path/to/huggingface/cache
-export HF_DATASETS_CACHE=/path/to/huggingface/datasets
+# 1. 4-bit GPTQ checkpoint calibrated on 128 task prompts
+python scripts/make_calibration.py --source task --dataset arc_challenge --out calib/arc.jsonl
+python scripts/quantize.py --model qwen25_7b --calibration calib/arc.jsonl --out ckpt/qwen25_7b_arc
+
+# 2. 8-bit key/value file; --merge also writes a stand-alone GPTQ + KVR checkpoint
+python scripts/build_kvr.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --merge ckpt/qwen25_7b_arc_kvr --out kvr_qwen25_7b.safetensors
+
+# 3. fidelity to the parent
+python scripts/evaluate.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --datasets arc_challenge --methods base,kvr,kvr16 --out runs/qwen25_7b
 ```
 
-Set `UCQ_SVD_LOCAL_FILES_ONLY=1` to prohibit network access and require all
-models and datasets to be available locally.
+From Python:
 
-## GPTQ quantization
+```python
+from kvr.checkpoint import apply_kvr, load_merged
+from kvr.models import load_backbone
 
-Prepare a JSONL calibration file with one `text` field per row. GPTQ4 example:
-
-```bash
-python scripts/quantize_gptq.py \
-  --model-tag qwen25_7b \
-  --model-id Qwen/Qwen2.5-7B-Instruct \
-  --dataset arc_challenge \
-  --bits 4 \
-  --calib-jsonl /path/to/calibration.jsonl \
-  --calib-size 128 \
-  --group-size 128 \
-  --model-seqlen 1024 \
-  --checkpoint /path/to/checkpoint
+model = load_merged('ckpt/qwen25_7b_arc_kvr')                          # merged directory, or
+model = load_backbone('gptq', 'qwen25_7b', 'ckpt/qwen25_7b_arc')
+apply_kvr(model, 'kvr_qwen25_7b.safetensors')                          # file on top of the 4-bit checkpoint
 ```
 
-Use `--bits 8` for the global GPTQ8 baseline.
+`load_merged` triggers a Transformers warning about missing key and value tensors. They were removed from the checkpoint
+on purpose and are filled from the 8-bit file before the function returns.
 
-## Fixed-choice evaluation
-
-The main evaluator supports ARC-Challenge, TruthfulQA multiple choice, and the
-SQuAD v2 answerability protocol:
-
-```bash
-python scripts/evaluate_mcqa.py \
-  --model /path/to/model-or-checkpoint \
-  --model-tag qwen25_7b \
-  --dataset arc_challenge \
-  --quantization gptq_checkpoint \
-  --seed 2027 \
-  --out-dir /path/to/output
-```
-
-KVR-Soft:
-
-```bash
-python scripts/evaluate_kvr_mcqa.py \
-  --model-id Qwen/Qwen2.5-7B-Instruct \
-  --model-tag qwen25_7b \
-  --dataset arc_challenge \
-  --quant-checkpoint /path/to/gptq4/checkpoint \
-  --method kvr_soft \
-  --lambda-value 0.75 \
-  --output-dir /path/to/output
-```
-
-KVR-Hard uses the same command with `--method kvr_hard`.
-
-KVR-Soft computes
+## Layout
 
 ```text
-(1 - lambda) * projection_quantized(x) + lambda * projection_fp(x)
+src/kvr/projections.py     rounding, restorations and controls, storage accounting
+src/kvr/checkpoint.py      8-bit file format, merging, loading
+src/kvr/lorc.py, qera.py   low-rank baselines
+src/kvr/awq.py             aligning parent weights with AWQ's channel scales
+src/kvr/fixed_choice.py    benchmarks, prompts, candidate scoring
+src/kvr/generation.py      GSM8K, MATH-500, HotpotQA
+src/kvr/calibration.py     calibration data for the quantizers and for QERA
+src/kvr/metrics.py         JS, Flip, selective prediction, calibration error, intervals
+scripts/                   command-line entry points (each has --help)
 ```
 
-for K and V at every decoder layer. KVR-Hard replaces the quantized K/V
-projection modules with the corresponding FP donor modules. Q and O remain
-quantized.
+## Models and quantizers
 
-## Diagnostics
+Short names of the ten models are listed in `src/kvr/models.py` (`qwen25_7b`, `llama31_8b`, ...); hub ids and local paths
+also work. Use the short names as run directories: `summarize.py` uses them to form the 7B+ group.
 
-Static-spectrum diagnostics:
+| Backbone | How to obtain it | `--backbone` |
+|---|---|---|
+| GPTQ-Task | `make_calibration.py --source task --dataset D`, then `quantize.py`. One checkpoint per task; TruthfulQA has no training split and uses ARC-Challenge training questions | `gptq` |
+| GPTQ-C4, WikiText, RandomQA | `--source c4`, `wikitext`, `randomqa` | `gptq` |
+| Boundary, ActOutlier | `--source boundary`, `actoutlier` with `--model` | `gptq` |
+| Groups of 64 or 32, 8-bit GPTQ | `quantize.py --group-size 64`, `--bits 8` | `gptq` |
+| AWQ | `quantize.py --method awq` with C4 texts | `awq` |
+| NF4 | quantized while loading | `nf4` |
+| BoA | `external/boa.py --boa-dir <clone of SamsungLabs/BoA>` (Transformers 4.53) | `dense` |
+| OWQ | `external/owq.py --owq-dir <clone of xvyaward/owq>`; `--match-kvr` for the budget-matched variant | `dense` |
+
+GPTQ checkpoints run with GPTQModel's Triton kernel, and the reported speed ratios are relative to it. Set
+`KVR_GPTQ_BACKEND=torch` to run on a CPU.
+
+## Experiments
+
+`evaluate.py --methods` accepts any combination of:
+
+| Experiment | Methods |
+|---|---|
+| KVR, KVR-16 | `kvr`, `kvr16` |
+| Key and value precision | `int4:kv,int5:kv,int6:kv,kvr,kvr16` |
+| Location at 8 bits | `int8:v,int8:vo,int8:qv,int8:qo` |
+| Location, interpolated outputs | `mix0.75:q`, `mix0.75:kv`, `mix0.75:vo`, ... |
+| Interpolation strength and layer range | `mix0.25:kv`, `mix0.75:kv@early` (`middle`, `late`, `last4`) |
+| Whole matrices at FP16 | `fp16:qo`, `fp16:qkvo`, `fp16:random0` to `fp16:random2`, `fp16:late_mlp` |
+| LoRC at rank 8 and at KVR's budget | `lorc:r8`, `lorc:scaled` |
+| QERA at one and two times KVR's budget | `qera-approx`, `qera-exact`, `qera-exact:2x` |
+
+QERA needs data for its input statistics:
 
 ```bash
-python scripts/diagnostics/compute_static_spectrum.py --help
+python scripts/make_calibration.py --source qera --dataset arc_challenge --out calib/qera_arc.jsonl
+python scripts/evaluate.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --datasets arc_challenge \
+    --methods base,kvr,lorc:scaled,qera-exact,qera-exact:2x --qera-calibration calib/qera_arc.jsonl --out runs/qwen25_7b
 ```
 
-Attention-relation diagnostics:
+To fit QERA on the exact token sequences a backbone was calibrated on, pass a `torch.save`d list of token tensors with
+`--qera-tokens`.
+
+The six additional benchmarks are `commonsenseqa,boolq,hellaswag,piqa,openbookqa,arc_easy`.
+
+Other experiments:
 
 ```bash
-python scripts/diagnostics/compute_attention_mismatch.py --help
+# generation: run the parent first; repeat for math500 and hotpotqa
+python scripts/quantize.py --model qwen25_7b --generation-task gsm8k --out ckpt/qwen25_7b_gsm8k
+for m in parent base kvr kvr16; do
+  python scripts/evaluate_generation.py --model qwen25_7b --task gsm8k --method $m --checkpoint ckpt/qwen25_7b_gsm8k --out runs_generation
+done
+
+# parent attention or MLP outputs replayed in the quantized model
+python scripts/output_replacement.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_c4 --out runs/replacement.csv
+
+# prefill, decoding, memory and construction time; low-rank ranks come from the *_info.json files of evaluate.py
+python scripts/benchmark.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --methods base,kvr,lowrank:8 --batch-sizes 1,8,32 --build --out runs/time.csv
+
+# tables: means over models, selective prediction, calibration error, paired intervals
+python scripts/summarize.py --runs runs/qwen25_7b runs/llama31_8b --reference kvr --out tables
 ```
 
-These scripts write per-model diagnostic records to user-provided output paths.
+`scripts/diagnostics/` holds the exploratory comparisons of weight spectra and attention distributions.
 
-## Open-ended generation
+## Notes on reproducing the numbers
 
-First create the FP reference:
-
-```bash
-python scripts/generation/evaluate_fp.py \
-  --model-tag qwen25_7b \
-  --model-id Qwen/Qwen2.5-7B-Instruct \
-  --output-dir /path/to/generation/raw/qwen25_7b/fp_reference
-```
-
-Then evaluate GPTQ4, KVR-Soft, or KVR-Hard:
-
-```bash
-python scripts/generation/evaluate_kvr.py \
-  --model-tag qwen25_7b \
-  --model-id Qwen/Qwen2.5-7B-Instruct \
-  --method kvr_soft_lam0p75 \
-  --checkpoint /path/to/gptq4/checkpoint \
-  --fp-predictions /path/to/generation/raw/qwen25_7b/fp_reference/predictions.jsonl \
-  --output-dir /path/to/generation/raw/qwen25_7b/kvr_soft_lam0p75
-```
-
-Valid method names are `gptq4_taskrandom`, `kvr_soft_lam0p75`, and
-`kvr_hard_lam1`.
-
-Aggregate generation summaries with:
-
-```bash
-python scripts/analysis/aggregate_generation.py \
-  --generation-root /path/to/generation \
-  --models qwen25_05b,qwen25_1p5b,qwen25_3b,qwen25_7b,qwen25_14b,llama32_1b_instruct,llama32_3b_instruct,llama31_8b_instruct,mistral7b_v03,mistral_nemo_12b \
-  --large-models qwen25_7b,qwen25_14b,llama31_8b_instruct,mistral7b_v03,mistral_nemo_12b \
-  --output-dir /path/to/aggregate
-```
-
-## Reliability, storage, and runtime
-
-`calibration_reliability.py` accepts a manifest containing
-`model_tag,dataset,method,predictions,fp_predictions`.
-
-```bash
-python scripts/analysis/calibration_reliability.py \
-  --manifest /path/to/reliability_manifest.csv \
-  --output /path/to/calibration.csv
-```
-
-Static artifact accounting:
-
-```bash
-python scripts/analysis/estimate_storage.py \
-  --fp-model /path/to/fp/safetensors \
-  --gptq4-checkpoint /path/to/gptq4/checkpoint \
-  --gptq8-checkpoint /path/to/gptq8/checkpoint \
-  --output /path/to/storage.json
-```
-
-Hardware-dependent runtime measurements:
-
-```bash
-python scripts/analysis/benchmark_runtime.py --help
-```
-
-Absolute throughput should only be compared on matched hardware and software
-configurations.
-
-## Output records
-
-Evaluation scripts produce JSON or JSONL files under paths selected by the
-user. Prediction records include example identifiers, labels, predictions,
-probability vectors, confidence, margin, entropy, NLL, and correctness.
-Generation records additionally include generated token IDs and FP-relative
-trajectory metrics. Aggregation scripts consume these records; no result files
-are included in this repository.
-
-## Tests
-
-```bash
-python -m pytest -q
-python -m compileall -q src scripts tests
-```
-
-The unit tests use small CPU-only toy modules and do not download models.
+- Fixed-choice evaluation loads every model in FP16, scores one prompt at a time and limits prompts to 512 tokens (2,048
+  for the additional benchmarks). ARC-Challenge, TruthfulQA and SQuAD 2.0 use their full validation splits.
+- `evaluate.py` rounds the parent weights in memory with FP32 scales. `build_kvr.py` stores scales in FP16, two bytes per
+  output channel, as counted in the storage figures. The expanded weights can then differ in their last FP16 digits;
+  `--scale-dtype fp32` gives identical weights, and `evaluate.py --kvr-file` evaluates a stored file.
+- Storage: the `*_info.json` files of `evaluate.py` report the exact tensor bytes added by each update. For NF4, BoA and OWQ the key and value weights
+  are counted at their nominal bit width.
+- GPTQ quantization is not bitwise reproducible across hardware. Compare updates on the same checkpoint.
+- Speed ratios depend on the kernel, GPU, batch size and sequence length.
 
 ## License
 
-The code is released under the MIT License. Third-party models, datasets, and
-libraries remain subject to their own licenses.
+MIT for this code. `src/kvr/math_equiv.py` is adapted from the MIT-licensed MATH repository (github.com/hendrycks/math).
+Models, datasets and libraries keep their own licenses.

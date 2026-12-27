@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Spectra of the weight error (parent minus dequantized weight) per projection and layer range."""
 import argparse
 import gc
 import json
@@ -8,6 +9,7 @@ from pathlib import Path
 from collections import defaultdict
 
 import torch
+from kvr.models import set_gptq_kernel
 from transformers import AutoModelForCausalLM
 
 
@@ -26,23 +28,9 @@ def log(msg):
     print(msg, flush=True)
 
 
-def patch_gptq_config(path):
-    cfg_path = Path(path) / "config.json"
-    if not cfg_path.exists():
-        return
-    cfg = json.loads(cfg_path.read_text())
-    qc = cfg.get("quantization_config")
-    if isinstance(qc, dict):
-        qc["backend"] = "triton"
-        qc["use_exllama"] = False
-        qc.pop("exllama_config", None)
-        cfg["quantization_config"] = qc
-        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
-
-
 def load_model(path, kind):
     if kind == "gptq":
-        patch_gptq_config(path)
+        set_gptq_kernel(path)
 
     if kind == "awq":
         from awq import AutoAWQForCausalLM
@@ -84,7 +72,6 @@ def classify_module(name):
         "coarse": coarse,
         "key": f"layer{layer:03d}.{role}",
     }
-
 
 
 def try_unpack_awq_weight(module):
@@ -139,7 +126,6 @@ def try_unpack_awq_weight(module):
     iz = iz[:, :out_features]
 
     in_features = iw.shape[0]
-    n_groups = scales.shape[0]
 
     # Repeat group scales/zeros along input dimension.
     rep_scales = scales.repeat_interleave(group_size, dim=0)[:in_features, :]

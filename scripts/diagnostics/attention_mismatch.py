@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+"""Attention changes between a quantized model and its parent: JS, L1 and cosine distance and top-k overlap of the
+key-token and last-token attention distributions, per layer range."""
 import argparse
 import gc
 import json
@@ -10,6 +12,7 @@ from collections import defaultdict
 import numpy as np
 import torch
 from datasets import load_dataset
+from kvr.models import set_gptq_kernel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
@@ -18,20 +21,6 @@ LABELS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 def log(msg):
     print(msg, flush=True)
-
-
-def patch_gptq_config(path):
-    cfg_path = Path(path) / "config.json"
-    if not cfg_path.exists():
-        return
-    cfg = json.loads(cfg_path.read_text())
-    qc = cfg.get("quantization_config")
-    if isinstance(qc, dict):
-        qc["backend"] = "triton"
-        qc["use_exllama"] = False
-        qc.pop("exllama_config", None)
-        cfg["quantization_config"] = qc
-        cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False))
 
 
 def load_tokenizer(path, model_tag):
@@ -46,7 +35,7 @@ def load_tokenizer(path, model_tag):
 
 def load_model(path, kind):
     if kind == "gptq":
-        patch_gptq_config(path)
+        set_gptq_kernel(path)
 
     if kind == "awq":
         from awq import AutoAWQForCausalLM

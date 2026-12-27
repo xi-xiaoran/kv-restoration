@@ -46,3 +46,10 @@ slurm-*
 *.tar
 *.tar.gz
 *.zip
+
+# Local runs
+calib/
+ckpt/
+runs*/
+tables/
+*.egg-info/

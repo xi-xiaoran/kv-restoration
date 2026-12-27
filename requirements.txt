@@ -1,11 +1,10 @@
-numpy<2
+# Install PyTorch for the local CUDA version first (the reported runs use 2.4.0).
+numpy==1.26.4
 pandas>=2.0
-pyyaml
-tqdm
-huggingface_hub>=0.26,<1
-datasets>=2.19,<4
-transformers>=4.45,<5
+transformers==4.49.0
 accelerate>=0.34,<2
+datasets==3.6.0
 safetensors
 sentencepiece
 protobuf
+pytest
