@@ -43,10 +43,12 @@ def load_tokenizer(model: str, padding_side: str = 'right'):
     return tok
 
 
-def load_parent(model: str, device_map='auto', dtype=torch.float16):
+def load_parent(model: str, device_map='auto', dtype=torch.float16, attention=None):
+    """attention='eager' is needed to read attention weights."""
     from transformers import AutoModelForCausalLM
+    kw = dict(attn_implementation=attention) if attention else {}
     return AutoModelForCausalLM.from_pretrained(resolve(model), torch_dtype=dtype, device_map=device_map,
-                                                low_cpu_mem_usage=True).eval()
+                                                low_cpu_mem_usage=True, **kw).eval()
 
 
 def set_gptq_kernel(checkpoint) -> None:
@@ -60,9 +62,11 @@ def set_gptq_kernel(checkpoint) -> None:
         path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding='utf-8')
 
 
-def load_backbone(kind: str, model: str, checkpoint=None, device_map='auto', dtype=torch.float16):
+def load_backbone(kind: str, model: str, checkpoint=None, device_map='auto', dtype=torch.float16, attention=None):
     from transformers import AutoModelForCausalLM
     kw = dict(device_map=device_map, low_cpu_mem_usage=True, torch_dtype=dtype)
+    if attention:
+        kw['attn_implementation'] = attention
     if kind == 'nf4':                                # quantized while loading, no checkpoint
         from transformers import BitsAndBytesConfig
         cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type='nf4', bnb_4bit_compute_dtype=torch.float16,

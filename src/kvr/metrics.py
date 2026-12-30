@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import random
 from typing import Dict, Sequence
 
 import numpy as np
@@ -77,9 +78,10 @@ def selective(rows: Sequence[dict], parent: Sequence[dict]) -> Dict[str, float]:
     return out
 
 
-def paired_bootstrap(differences: Sequence[float], draws: int = 10000, seed: int = 20260715) -> Dict[str, float]:
+def paired_bootstrap(differences: Sequence[float], draws: int = 20000, seed: int = 1729) -> Dict[str, float]:
     """Mean of per-model differences with a 95% percentile interval, resampling models with replacement."""
     x = np.asarray(differences, float)
-    d = x[np.random.default_rng(seed).integers(0, len(x), size=(draws, len(x)))].mean(1)
+    r = random.Random(seed)
+    d = x[[[r.randrange(len(x)) for _ in x] for _ in range(draws)]].mean(1)
     lo, hi = np.percentile(d, [2.5, 97.5])
     return dict(mean=float(x.mean()), ci_low=float(lo), ci_high=float(hi), models=len(x))

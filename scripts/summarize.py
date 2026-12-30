@@ -18,8 +18,8 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument('--runs', nargs='+', required=True, type=Path)
 ap.add_argument('--reference', default='kvr')
 ap.add_argument('--metrics', default='js,flip,accuracy')
-ap.add_argument('--draws', type=int, default=10000)
-ap.add_argument('--seed', type=int, default=20260715)
+ap.add_argument('--draws', type=int, default=20000)
+ap.add_argument('--seed', type=int, default=1729)
 ap.add_argument('--out', required=True, type=Path)
 a = ap.parse_args()
 read = lambda p: [json.loads(x) for x in p.read_text(encoding='utf-8').splitlines() if x.strip()]
@@ -52,4 +52,4 @@ for k, g in groups.items():
                 paired.append(dict(group=k, metric=metric, difference=f'{a.reference} - {other}', **paired_bootstrap(diff, a.draws, a.seed),
                                    models_reference_lower=int((diff < 0).sum())))
 pd.DataFrame(paired).to_csv(a.out / 'paired.csv', index=False)
-print(means[['js', 'flip', 'accuracy', 'jaccard_mean', 'abs_aurc_gap', 'models', 'group']].round(4).to_string())
+print(means[['js', 'flip', 'accuracy', 'jaccard_mean', 'abs_aurc_gap', 'abs_ece_gap', 'models', 'group']].round(4).to_string())

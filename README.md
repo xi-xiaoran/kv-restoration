@@ -7,9 +7,9 @@ training. All other projections keep their 4-bit weights.
 
 ![Overview of KVR](assets/overview.png)
 
-*(a) In grouped-query attention, several query heads share one key and one value head, so W<sub>K</sub> and W<sub>V</sub> are small. (b) KVR rounds
-the parent's W<sub>K</sub> and W<sub>V</sub> to 8 bits, replaces only these projections, and expands them to FP16 once at load time. D is the
-checkpoint's input scale: AWQ rescales its inputs, for the other quantizers D is the identity.*
+*(a) In grouped-query attention, several query heads share one key and one value head, so W<sub>K</sub> and W<sub>V</sub> are small. (b) Offline,
+KVR rounds the parent's W<sub>K</sub> and W<sub>V</sub> to 8 bits and replaces only these projections. D is the checkpoint's input scale: AWQ
+rescales its inputs, for the other quantizers D is the identity. (c) At load time both are expanded to FP16 once.*
 
 The repository contains code only: no weights, datasets, predictions or result files.
 
@@ -128,6 +128,9 @@ done
 # parent attention or MLP outputs replayed in the quantized model
 python scripts/output_replacement.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_c4 --out runs/replacement.csv
 
+# attention patterns of GPTQ and KVR-16 compared with the parent
+python scripts/attention_patterns.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --datasets arc_challenge --out runs/attention
+
 # prefill, decoding, memory and construction time; low-rank ranks come from the *_info.json files of evaluate.py
 python scripts/benchmark.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --methods base,kvr,lowrank:8 --batch-sizes 1,8,32 --build --out runs/time.csv
 
@@ -135,7 +138,8 @@ python scripts/benchmark.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --
 python scripts/summarize.py --runs runs/qwen25_7b runs/llama31_8b --reference kvr --out tables
 ```
 
-`scripts/diagnostics/` holds the exploratory comparisons of weight spectra and attention distributions.
+`summarize.py` reports selective prediction (overlap with the parent's accepted set, AURC and calibration gaps) for every method
+in a run directory, including LoRC and QERA. `scripts/diagnostics/` holds an exploratory comparison of weight spectra.
 
 ## Notes on reproducing the numbers
 
