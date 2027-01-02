@@ -138,6 +138,15 @@ python scripts/benchmark.py --model qwen25_7b --checkpoint ckpt/qwen25_7b_arc --
 python scripts/summarize.py --runs runs/qwen25_7b runs/llama31_8b --reference kvr --out tables
 ```
 
+To compare the methods across quantizers, run `summarize.py` once per quantizer and pool the resulting tables:
+
+```bash
+python scripts/pool_backbones.py --tables GPTQ-Task=tables/gptq_task/per_cell.csv AWQ=tables/awq/per_cell.csv --round AWQ --out tables/pooled
+```
+
+It writes paired differences for each quantizer and pooled over quantizers, the pooled differences without each quantizer in
+turn, and relative reductions with intervals.
+
 `summarize.py` reports selective prediction (overlap with the parent's accepted set, AURC and calibration gaps) for every method
 in a run directory, including LoRC and QERA. `scripts/diagnostics/` holds an exploratory comparison of weight spectra.
 
@@ -151,6 +160,8 @@ in a run directory, including LoRC and QERA. `scripts/diagnostics/` holds an exp
 - Storage: the `*_info.json` files of `evaluate.py` report the exact tensor bytes added by each update. For NF4, BoA and OWQ the key and value weights
   are counted at their nominal bit width.
 - GPTQ quantization is not bitwise reproducible across hardware. Compare updates on the same checkpoint.
+- `benchmark.py` reports peak memory separately for prefill and generation. Projections replaced by KVR are freed before
+  memory is measured; LoRC and QERA keep the 4-bit projections they correct.
 - Speed ratios depend on the kernel, GPU, batch size and sequence length.
 
 ## License
